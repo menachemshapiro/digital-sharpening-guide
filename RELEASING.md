@@ -11,21 +11,16 @@ This fork (`menachemshapiro/digital-sharpening-guide`) is where our own firmware
 
 1. In `src/version.h`, set the new version, e.g. `#define SG_FW_VERSION "1.2.2"`. **Every build gets a new number**, so the stick, the web page and you can always tell builds apart.
 2. Merge that into `sharpguide`.
-3. On GitHub: **Releases → Draft a new release**.
-   - **Choose a tag** → type `v1.2.2` (a `v` plus exactly the version from step 1) → **Create new tag**.
-   - **Target**: `sharpguide`.
-   - Title and notes: what changed.
-   - **Publish release**.
-4. Wait about 5 minutes. The **Release firmware** workflow (Actions tab) then:
+3. That's it: changing the version on `sharpguide` starts the **Release firmware** workflow, which creates the tag `v1.2.2` and the Release by itself.
+   (You can also publish a Release on github.com yourself: **Releases → Draft a new release → Choose a tag** `v1.2.2` → **Create new tag**, target `sharpguide` → **Publish release**. The tag must be `v` plus exactly the version from step 1.)
+4. Wait about 5 minutes. The workflow (Actions tab) then:
    - runs the unit tests and builds the StickS3, StickC Plus and StickC Plus2 firmware;
    - checks each file (merged image layout, chip, `SG-BOARD:` and `SG-FW:` tags);
-   - attaches `sharpening-guide-<board>-v<version>.bin` to the Release (for USB installs and recovery);
+   - creates the Release (if you didn't) and attaches `sharpening-guide-<board>-v<version>.bin` to it (for USB installs and recovery);
    - copies the same files into the [`ota/`](https://github.com/menachemshapiro/digital-sharpening-guide/tree/sharpguide/ota) folder on `sharpguide`.
 5. On the phone: SharpGuide page → Settings → **Update firmware…** → **From GitHub** → **Refresh**. The new build is listed under *Releases from your firmware repo*.
 
-Another way to start step 4: push the tag yourself (`git tag v1.2.2 && git push origin v1.2.2`); the workflow then creates the Release for you.
-
-If the tag doesn't match `src/version.h`, the workflow stops with an error and nothing is published; fix one of them, delete the Release and its tag, and release again. To rebuild an existing Release, run the workflow by hand (Actions → Release firmware → Run workflow → enter the tag).
+If the tag doesn't match `src/version.h`, the workflow stops with an error and nothing is published; fix one of them, delete the Release and its tag, and release again. To rebuild an existing Release, run the workflow by hand (Actions → Release firmware → Run workflow → enter the tag; GitHub only shows that button once `sharpguide` is the default branch: Settings → General → Default branch).
 
 ## What each build reports
 

@@ -1,5 +1,10 @@
-# Builds the firmware for every board when a version tag (v1.2.3) is pushed — also when you create a
-# Release on github.com with a new tag, since that pushes the tag — and
+# Builds the firmware for every board, and publishes it as Release v<version>, when:
+#  - the version in src/version.h changes on the `sharpguide` branch (the usual way: bump the version,
+#    merge, done — the tag and the Release are created here), or
+#  - a version tag (v1.2.3) is pushed, which also happens when you create a Release on github.com
+#    with a new tag, or
+#  - it is run by hand for an existing tag (Actions → Release firmware → Run workflow).
+# For each build it
 #  1. attaches the full USB-installer files to that tag's Release, creating the Release if it doesn't
 #     exist yet (for USB installs and recovery), and
 #  2. copies them into the ota/ folder of the `sharpguide` branch, where the SharpGuide web page
@@ -12,6 +17,8 @@ name: Release firmware
 
 on:
   push:
+    branches: [sharpguide]
+    paths: ["src/version.h", ".github/workflows/release.yml"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -27,24 +34,37 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
   OTA_BRANCH: sharpguide
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the release tag
+      - name: Check out
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
 
-      - name: Tag must match src/version.h
+      - name: Which release is this?
         id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           FILE_VER=$(sed -n 's/^#define SG_FW_VERSION "\(.*\)"/\1/p' src/version.h)
+          if [ -n "${{ inputs.tag }}" ]; then TAG="${{ inputs.tag }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"
+          else
+            TAG="v$FILE_VER"
+            # Branch push: release only a version that hasn't been released yet.
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::notice::$TAG is already released; nothing to do. Change SG_FW_VERSION in src/version.h to publish a new build."
+              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
           TAG_VER="${TAG#v}"
           echo "version.h: $FILE_VER   tag: $TAG"
           if [ "$FILE_VER" != "$TAG_VER" ]; then
@@ -55,25 +75,31 @@ jobs:
           echo "build=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@v5
+        if: steps.ver.outputs.skip != 'true'
         with:
           python-version: "3.11"
 
       - name: Cache PlatformIO
+        if: steps.ver.outputs.skip != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
 
       - name: Install PlatformIO
+        if: steps.ver.outputs.skip != 'true'
         run: pip install platformio
 
       - name: Write the build id
+        if: steps.ver.outputs.skip != 'true'
         run: printf '#pragma once\n#define SG_BUILD_ID "%s"\n' "${{ steps.ver.outputs.build }}" > src/build_id.h
 
       - name: Unit tests
+        if: steps.ver.outputs.skip != 'true'
         run: pio test -e native
 
       - name: Build and package all boards
+        if: steps.ver.outputs.skip != 'true'
         env:
           PIO: pio
           PY: python
@@ -81,6 +107,7 @@ jobs:
         run: bash scripts/build_flasher_bins.sh "${{ steps.ver.outputs.version }}"
 
       - name: Check the files
+        if: steps.ver.outputs.skip != 'true'
         env:
           VER: ${{ steps.ver.outputs.version }}
         run: |
@@ -110,6 +137,7 @@ jobs:
           PY
 
       - name: Attach the files to the Release
+        if: steps.ver.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ steps.ver.outputs.version }}
@@ -121,10 +149,11 @@ jobs:
             gh release upload "$TAG" $FILES --clobber
           else
             printf 'SharpGuide firmware %s (build %s).\n\nInstall over Bluetooth: SharpGuide page -> Settings -> Update firmware -> From GitHub -> Releases from your firmware repo.\nUSB / recovery: these .bin files are full USB-installer files (flash at address 0x0).\n' "$VER" "$BUILD" > /tmp/notes.md
-            gh release create "$TAG" $FILES --title "SharpGuide firmware $VER" --notes-file /tmp/notes.md --verify-tag
+            gh release create "$TAG" $FILES --title "SharpGuide firmware $VER" --notes-file /tmp/notes.md --target "$(git rev-parse HEAD)"
           fi
 
       - name: Copy the files to ota/ for the web page
+        if: steps.ver.outputs.skip != 'true'
         env:
           VER: ${{ steps.ver.outputs.version }}
           BUILD: ${{ steps.ver.outputs.build }}
