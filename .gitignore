@@ -25,3 +25,8 @@ CLAUDE.md
 .superpowers/
 # local editor/assistant config (launch.json for the docs preview server)
 .claude/
+
+# written by the release workflow (build id for INFO), never committed
+src/build_id.h
+# OTA copies of released builds, read by the SharpGuide web page
+!ota/*.bin

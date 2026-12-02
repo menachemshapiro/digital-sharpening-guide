@@ -15,6 +15,15 @@
 #include "app.h"
 #include "board.h"
 #include "version.h"
+// Build id (short git commit), written by the release workflow into the
+// untracked src/build_id.h. Local builds report "dev". Sent in INFO as
+// build=<id> so two builds with the same version number can be told apart.
+#if __has_include("build_id.h")
+#include "build_id.h"
+#endif
+#ifndef SG_BUILD_ID
+#define SG_BUILD_ID "dev"
+#endif
 #include "ui.h"
 
 #if defined(SG_BOARD_PLUS)
@@ -354,7 +363,7 @@ void begin() {
     (void)s_keep_fw_tag;
     const esp_partition_t* running = esp_ota_get_running_partition();
     info->setValue(std::string("fw=" SG_FW_VERSION ";board=" SG_BOARD_NAME ";proto=1;slot=")
-                   + (running ? running->label : "?"));
+                   + (running ? running->label : "?") + ";build=" SG_BUILD_ID);
     s_ota_ctrl = svc->createCharacteristic(OTA_CTRL_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::NOTIFY);
     s_ota_ctrl->setCallbacks(new OtaCtrlCb());
     NimBLECharacteristic* data = svc->createCharacteristic(OTA_DATA_UUID, NIMBLE_PROPERTY::WRITE, 512);

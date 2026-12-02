@@ -60,7 +60,7 @@ The stick notifies SETTINGS back with the values it actually applied.
 
 ## INFO — UTF-8 text
 
-`fw=1.2.0;board=S3;proto=1;slot=app0` — `board` is `PLUS`, `PLUS2` or `S3`; `slot` is the running app partition (informational). Parse it as `;`-separated `key=value` pairs and ignore unknown keys.
+`fw=1.2.1;board=S3;proto=1;slot=app0;build=1a2b3c4` — `board` is `PLUS`, `PLUS2` or `S3`; `slot` is the running app partition (`app0` / `app1`; a successful update always switches it); `build` is the short git commit of a release build, or `dev` for a local build. Parse it as `;`-separated `key=value` pairs and ignore unknown keys.
 
 ## POWERLOG — battery voltage history (diagnostic)
 

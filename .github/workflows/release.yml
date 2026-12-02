@@ -1,0 +1,132 @@
+# Builds the firmware for every board when a GitHub Release is published, and
+#  1. attaches the full USB-installer files to that Release (for USB installs and recovery), and
+#  2. copies them into the ota/ folder of the `sharpguide` branch, where the SharpGuide web page
+#     (menachemshapiro.github.io/sharpguide-web/update.html) lists them and installs them over Bluetooth.
+#     (A web page can't download Release files directly: GitHub's download server sends no CORS headers.)
+#
+# How to release: see RELEASING.md. The Release's tag must be v<version>, with <version> exactly
+# what src/version.h says (e.g. tag v1.2.1 for SG_FW_VERSION "1.2.1"), or the build stops.
+name: Release firmware
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to (re)build, e.g. v1.2.1"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-firmware
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  OTA_BRANCH: sharpguide
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Tag must match src/version.h
+        id: ver
+        run: |
+          set -euo pipefail
+          FILE_VER=$(sed -n 's/^#define SG_FW_VERSION "\(.*\)"/\1/p' src/version.h)
+          TAG_VER="${TAG#v}"
+          echo "version.h: $FILE_VER   tag: $TAG"
+          if [ "$FILE_VER" != "$TAG_VER" ]; then
+            echo "::error::Tag $TAG does not match src/version.h ($FILE_VER). Set SG_FW_VERSION to \"$TAG_VER\" (or name the tag v$FILE_VER) and release again."
+            exit 1
+          fi
+          echo "version=$FILE_VER" >> "$GITHUB_OUTPUT"
+          echo "build=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Write the build id
+        run: printf '#pragma once\n#define SG_BUILD_ID "%s"\n' "${{ steps.ver.outputs.build }}" > src/build_id.h
+
+      - name: Unit tests
+        run: pio test -e native
+
+      - name: Build and package all boards
+        env:
+          PIO: pio
+          PY: python
+          ESPTOOL: /home/runner/.platformio/packages/tool-esptoolpy/esptool.py
+        run: bash scripts/build_flasher_bins.sh "${{ steps.ver.outputs.version }}"
+
+      - name: Check the files
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys
+          ver = os.environ["VER"]
+          want = {"s3": ("S3", 9, b"\xe9"), "plus": ("PLUS", 0, b"\xff"), "plus2": ("PLUS2", 0, b"\xff")}
+          bad = 0
+          for name, (board, chip, first) in want.items():
+              p = f"docs/firmware/sharpening-guide-{name}-v{ver}.bin"
+              d = open(p, "rb").read()
+              app = d[0x10000:]
+              tags = {
+                  "merged image (bootloader at the start)": d[:1] == first,
+                  "partition table at 0x8000": d[0x8000:0x8002] == b"\xaa\x50",
+                  "app image at 0x10000": app[:1] == b"\xe9",
+                  f"chip id {chip}": (app[12] | app[13] << 8) == chip,
+                  f"SG-BOARD:{board};": f"SG-BOARD:{board};".encode() in app,
+                  f"SG-FW:{ver};": f"SG-FW:{ver};".encode() in app,
+              }
+              for what, ok in tags.items():
+                  print(("OK  " if ok else "BAD ") + p + ": " + what)
+                  bad += not ok
+              print(f"     app size {len(app)} bytes")
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: Attach the files to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" docs/firmware/sharpening-guide-*-v${{ steps.ver.outputs.version }}.bin --clobber
+
+      - name: Copy the files to ota/ for the web page
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/out && cp docs/firmware/sharpening-guide-*-v$VER.bin /tmp/out/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$OTA_BRANCH"
+          git checkout -B "$OTA_BRANCH" "origin/$OTA_BRANCH"
+          mkdir -p ota
+          cp /tmp/out/*.bin ota/
+          git add -f ota/*.bin
+          if git diff --cached --quiet; then echo "ota/ already up to date"; exit 0; fi
+          git commit -m "Release $TAG: firmware files for the web page (build $BUILD)"
+          git push origin "$OTA_BRANCH"

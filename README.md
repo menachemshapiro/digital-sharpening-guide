@@ -1,5 +1,7 @@
 # Digital Sharpening Guide
 
+> **This fork** (branch `sharpguide`) carries our own firmware changes and publishes builds for the [SharpGuide web page](https://menachemshapiro.github.io/sharpguide-web/), which installs them over Bluetooth. How to make a release: [RELEASING.md](RELEASING.md). Branch `main` is an untouched copy of [the original project](https://github.com/redrob2/digital-sharpening-guide).
+
 **Turn a ~$20 M5StickC Plus into a live knife-sharpening angle coach.** It magnets straight onto the flat of your blade — the stick already has a magnet in its back — and the screen fills with color so you can *feel* your angle drift without looking up from the stone:
 
 - 🟩 **Green** — you're holding the target angle
