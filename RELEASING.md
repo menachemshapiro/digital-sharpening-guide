@@ -23,6 +23,8 @@ This fork (`menachemshapiro/digital-sharpening-guide`) is where our own firmware
    - copies the same files into the [`ota/`](https://github.com/menachemshapiro/digital-sharpening-guide/tree/sharpguide/ota) folder on `sharpguide`.
 5. On the phone: SharpGuide page → Settings → **Update firmware…** → **From GitHub** → **Refresh**. The new build is listed under *Releases from your firmware repo*.
 
+Another way to start step 4: push the tag yourself (`git tag v1.2.2 && git push origin v1.2.2`); the workflow then creates the Release for you.
+
 If the tag doesn't match `src/version.h`, the workflow stops with an error and nothing is published; fix one of them, delete the Release and its tag, and release again. To rebuild an existing Release, run the workflow by hand (Actions → Release firmware → Run workflow → enter the tag).
 
 ## What each build reports

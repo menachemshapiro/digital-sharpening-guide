@@ -1,5 +1,7 @@
-# Builds the firmware for every board when a GitHub Release is published, and
-#  1. attaches the full USB-installer files to that Release (for USB installs and recovery), and
+# Builds the firmware for every board when a version tag (v1.2.3) is pushed — also when you create a
+# Release on github.com with a new tag, since that pushes the tag — and
+#  1. attaches the full USB-installer files to that tag's Release, creating the Release if it doesn't
+#     exist yet (for USB installs and recovery), and
 #  2. copies them into the ota/ folder of the `sharpguide` branch, where the SharpGuide web page
 #     (menachemshapiro.github.io/sharpguide-web/update.html) lists them and installs them over Bluetooth.
 #     (A web page can't download Release files directly: GitHub's download server sends no CORS headers.)
@@ -9,8 +11,8 @@
 name: Release firmware
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
@@ -25,7 +27,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  TAG: ${{ inputs.tag || github.ref_name }}
   OTA_BRANCH: sharpguide
 
 jobs:
@@ -110,8 +112,17 @@ jobs:
       - name: Attach the files to the Release
         env:
           GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.ver.outputs.version }}
+          BUILD: ${{ steps.ver.outputs.build }}
         run: |
-          gh release upload "$TAG" docs/firmware/sharpening-guide-*-v${{ steps.ver.outputs.version }}.bin --clobber
+          set -euo pipefail
+          FILES=$(ls docs/firmware/sharpening-guide-*-v$VER.bin)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+          else
+            printf 'SharpGuide firmware %s (build %s).\n\nInstall over Bluetooth: SharpGuide page -> Settings -> Update firmware -> From GitHub -> Releases from your firmware repo.\nUSB / recovery: these .bin files are full USB-installer files (flash at address 0x0).\n' "$VER" "$BUILD" > /tmp/notes.md
+            gh release create "$TAG" $FILES --title "SharpGuide firmware $VER" --notes-file /tmp/notes.md --verify-tag
+          fi
 
       - name: Copy the files to ota/ for the web page
         env:
